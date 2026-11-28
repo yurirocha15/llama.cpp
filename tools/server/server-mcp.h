@@ -1,5 +1,10 @@
 #pragma once
 
+// with LLAMA_SERVER_MCP_SDK the MCP client is built on mcp-cpp-sdk, see server-mcp-sdk.h
+#ifdef LLAMA_SERVER_MCP_SDK
+#include "server-mcp-sdk.h"
+#else
+
 #include "server-common.h"
 
 #include <atomic>
@@ -175,3 +180,5 @@ private:
     // nullptr during cooldown or shutdown
     std::shared_ptr<server_mcp_transport> get_or_create(const std::string & name);
 };
+
+#endif // LLAMA_SERVER_MCP_SDK

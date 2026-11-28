@@ -657,6 +657,23 @@ static int server_run_instance(common_params & params, server_role & role, commo
     server_routes  routes(params, ctx_server);
     server_tools   tools;
 
+#ifdef LLAMA_SERVER_MCP_SDK
+    // MCP servers configured with "sampling": true have their sampling requests answered by this model
+    mcp_mgr.set_sampler([&routes](const json & request, const std::function<bool()> & should_stop) -> json {
+        server_http_req req{{}, {}, "/v1/chat/completions", "", safe_json_to_str(request), {}, should_stop};
+        auto res = routes.post_chat_completions(req);
+        if (res->is_stream()) {
+            throw std::runtime_error("the chat completion was streamed");
+        }
+        json body = json::parse(res->data);
+        if (res->status != 200) {
+            const bool has_message = body.contains("error") && body.at("error").is_object();
+            throw std::runtime_error(has_message ? body.at("error").value("message", res->data) : res->data);
+        }
+        return body;
+    });
+#endif
+
     server_http_context ctx_http;
     if (!ctx_http.init(params)) {
         SRV_ERR("%s", "failed to initialize HTTP server\n");

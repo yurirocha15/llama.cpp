@@ -1960,6 +1960,24 @@ static server_tool & find_tool(std::vector<std::unique_ptr<server_tool>> & tools
     throw std::invalid_argument(string_format("unknown tool \"%s\"", name.c_str()));
 }
 
+#ifdef LLAMA_SERVER_MCP_SDK
+// the MCP tools as their servers last listed them, without the names a server tool already has
+static std::vector<std::unique_ptr<server_tool>> current_mcp_tools(const std::vector<std::unique_ptr<server_tool>> & tools,
+                                                                   server_mcp & mcp_mgr) {
+    std::unordered_set<std::string> taken;
+    for (const auto & t : tools) {
+        taken.insert(t->name);
+    }
+    std::vector<std::unique_ptr<server_tool>> result;
+    for (const auto & def : mcp_mgr.list_tools()) {
+        if (taken.count(def.server_name + "_" + def.name) == 0) {
+            result.push_back(std::make_unique<server_mcp_tool>(def, mcp_mgr));
+        }
+    }
+    return result;
+}
+#endif
+
 //
 // public API
 //
@@ -2051,6 +2069,12 @@ void server_tools::setup(const std::vector<std::string> & enabled_tools,
         }
     }
 
+#ifdef LLAMA_SERVER_MCP_SDK
+    if (!mcp_mgr.empty()) {
+        mcp = &mcp_mgr;
+        SRV_INF("Added %zu MCP tools\n", current_mcp_tools(tools, mcp_mgr).size());
+    }
+#else
     // append MCP tools, skipping any that collide with a server tool or another MCP tool of the same "<server>_<tool>" name
     if (!mcp_mgr.empty()) {
         std::unordered_set<std::string> seen_names;
@@ -2073,6 +2097,7 @@ void server_tools::setup(const std::vector<std::string> & enabled_tools,
             SRV_INF("Added %zu MCP tools\n", n_added);
         }
     }
+#endif
 
     handle_get = [this](const server_http_req &) -> server_http_res_ptr {
         auto res = std::make_unique<server_http_res>();
@@ -2081,6 +2106,13 @@ void server_tools::setup(const std::vector<std::string> & enabled_tools,
             for (const auto & t : tools) {
                 result.push_back(t->to_json());
             }
+#ifdef LLAMA_SERVER_MCP_SDK
+            if (mcp) {
+                for (const auto & t : current_mcp_tools(tools, *mcp)) {
+                    result.push_back(t->to_json());
+                }
+            }
+#endif
             res->data = safe_json_to_str(result);
         } catch (const std::exception & e) {
             SRV_ERR("got exception: %s\n", e.what());
@@ -2133,7 +2165,18 @@ void server_tools::setup(const std::vector<std::string> & enabled_tools,
                 params["resp_type"] = resp_type;
             }
 
+#ifdef LLAMA_SERVER_MCP_SDK
+            // MCP tools do not stream, so the worker below only ever holds a server tool
+            std::vector<std::unique_ptr<server_tool>> mcp_tools;
+            const bool is_server_tool = std::any_of(tools.begin(), tools.end(),
+                [&tool_name](const std::unique_ptr<server_tool> & t) { return t->name == tool_name; });
+            if (mcp && !is_server_tool) {
+                mcp_tools = current_mcp_tools(tools, *mcp);
+            }
+            server_tool & tool = find_tool(is_server_tool ? tools : mcp_tools, tool_name, stream);
+#else
             server_tool & tool = find_tool(tools, tool_name, stream);
+#endif
 
             if (stream) {
                 int id = res_id.fetch_add(1);

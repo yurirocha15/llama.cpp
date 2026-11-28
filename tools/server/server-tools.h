@@ -44,6 +44,11 @@ struct server_tools {
     // set when --tools-runtime is configured; routes every tool call through an isolate
     std::unique_ptr<server_tools_runtime> runtime;
 
+#ifdef LLAMA_SERVER_MCP_SDK
+    // MCP tools follow their servers' current lists, so they are looked up here on each request
+    server_mcp * mcp = nullptr;
+#endif
+
     void setup(const std::vector<std::string> & enabled_tools,
                server_mcp & mcp_mgr,
                const std::string & tools_runtime);

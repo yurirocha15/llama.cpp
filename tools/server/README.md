@@ -367,14 +367,15 @@ To use the agent mode of Llama Chat with no access to the machine the server run
 
 ### MCP servers
 
-Besides the built-in tools, the server can expose tools coming from MCP servers, added in [#26062](https://github.com/ggml-org/llama.cpp/pull/26062). Only the stdio transport is supported: such a server is a child process reading JSON-RPC messages on its stdin and writing replies on its stdout, so nothing has to be started or maintained outside `llama-server`.
+Besides the built-in tools, the server can expose tools coming from MCP servers. In this fork the MCP client is built on [mcp-cpp-sdk](https://github.com/yurirocha15/mcp-cpp-sdk), with `-DLLAMA_SERVER_MCP_SDK=ON` (the default), which needs Boost 1.74 or newer and OpenSSL 3. `-DLLAMA_SERVER_MCP_SDK=OFF` builds the bundled client added in [#26062](https://github.com/ggml-org/llama.cpp/pull/26062) instead, which starts stdio servers only and speaks protocol revision 2024-11-05.
 
-Servers are declared in a Cursor-compatible JSON file:
+A server is either a child process reading JSON-RPC messages on its stdin and writing replies on its stdout, or a Streamable HTTP endpoint. Servers are declared in a Cursor-compatible JSON file:
 
 ```json
 {
   "mcpServers": {
-    "example": { "command": "/path/to/server", "args": [] }
+    "example": { "command": "/path/to/server", "args": [] },
+    "remote": { "url": "https://example.com/mcp", "headers": { "Authorization": "Bearer <token>" } }
   }
 }
 ```
@@ -387,19 +388,27 @@ The same JSON can be passed inline with `--mcp-servers-json`. Each entry under `
 
 | Key | Explanation |
 | --- | ----------- |
-| `command` | executable to spawn, required, entries without it are skipped |
+| `command` | executable to spawn; the server then speaks MCP over its stdin and stdout |
 | `args` | array of arguments |
 | `env` | object merged over the parent environment |
 | `cwd` | working directory of the child process |
+| `url` | Streamable HTTP endpoint, used when there is no `command`; entries with neither are skipped |
+| `headers` | HTTP headers sent to `url`; only `Authorization: Bearer <token>` is supported |
+| `protocol` | `auto` (default) asks the server with `server/discover` and falls back to `initialize`; `legacy` sends `initialize` for 2025-11-25 without asking; a protocol version such as `2025-06-18` speaks that one only |
+| `sampling` | `true` answers the server's `sampling/createMessage` requests with the loaded model (default: false) |
 | `timeout_ms` | per-tool-call timeout (default: 30000) |
 
-Every server is spawned once at startup to list its tools, then stopped, and respawned on demand when one of its tools is called. Tools are exposed as `<server>_<tool>` alongside the built-in ones: they show up in Llama Chat and in `GET /tools`, and the model calls them like any other tool. A name colliding with an already registered tool is skipped. This is independent of `--tools`, MCP servers can be the only tools available.
+Every server is started once at startup to list its tools, then stopped, and started again on demand when one of its tools is called. The list holds every page of `tools/list`, and a server that sends `notifications/tools/list_changed` while it runs has its tools listed again, so `GET /tools` follows it. Tools are exposed as `<server>_<tool>` alongside the built-in ones: they show up in Llama Chat and in `GET /tools`, and the model calls them like any other tool. A name colliding with an already registered tool is skipped. This is independent of `--tools`, MCP servers can be the only tools available.
 
-The child process runs with the same privileges as the server, so only declare commands you trust. As with `--tools`, `--cors-origins` then defaults to `localhost`.
+A tool result becomes text: its text parts, image and audio parts as data URIs, and the text of embedded resources; a result with none of these gives its structured content as JSON.
+
+With `"sampling": true`, a server can ask for a completion from the loaded model while one of its tools runs. The request goes through `/v1/chat/completions` with its messages (text, image and audio), system prompt, `maxTokens`, temperature and stop sequences; a request that offers tools to the model is refused. In router mode there is no loaded model, so no server is offered sampling. Protocol revision 2026-07-28 deprecates sampling, which servers of the earlier revisions still use.
+
+The child process runs with the same privileges as the server, so only declare commands you trust; a server allowed to sample uses the model with prompts of its own. As with `--tools`, `--cors-origins` then defaults to `localhost`.
 
 Note: `--ui-mcp-proxy` is unrelated, it only lets Llama Chat reach public MCP servers that do not send CORS headers. By default it refuses local and private addresses (loopback, LAN, link-local); either connect to those from Llama Chat directly (the MCP server must send CORS headers), or add `--ui-mcp-proxy-allow-private-urls`.
 
-Any server written against the [MCP specification](https://modelcontextprotocol.io) works as is, whether it uses an official SDK or not: the transport is one JSON-RPC message per line on stdio, so a script wrapping an existing program is a valid server too.
+Any server written against the [MCP specification](https://modelcontextprotocol.io) works as is, whether it uses an official SDK or not.
 
 ### CORS
 

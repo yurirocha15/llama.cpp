@@ -1,5 +1,8 @@
 # llama.cpp
 
+> [!NOTE]
+> This fork of [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) builds the MCP client of `llama-server` on [mcp-cpp-sdk](https://github.com/yurirocha15/mcp-cpp-sdk). It adds Streamable HTTP servers, protocol negotiation up to revision 2026-07-28, every page of `tools/list` and the changes servers announce, and sampling requests answered by the loaded model. See [MCP servers](tools/server/README.md#mcp-servers).
+
 ![llama.cpp](https://raw.githubusercontent.com/ggml-org/llama-brand/refs/heads/master/logo/svg/cover/llama-cpp/cover-llama-cpp-dark.svg)
 
 <div align="center">
